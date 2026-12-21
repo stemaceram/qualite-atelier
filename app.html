@@ -300,6 +300,7 @@ const storage = getStorage(app);
 // ── ÉTAT ──
 let currentCommande = null;
 let currentClient = null;
+let currentClientInfo = null; // {clientName, clientCode} du dossier client ouvert
 let currentMode = 'commande'; // 'commande' | 'client'
 let qrStream = null, qrTimer = null;
 let pendingDelete = null;
@@ -309,142 +310,26 @@ let archivePhotosByCommande = {};
 let highlightedIndex = -1;
 
 // ── LISTE CLIENTS ──
-const CLIENTS = [
-  "AAA AURTAL CARRELAGE",
-  "AISNE BEAUTOR CARRELAGE",
-  "AMBIANCE CARRELAGE",
-  "ANGEL CARRELAGE & BAINS",
-  "ANSEEUW & DESPRIET",
-  "AUBADE",
-  "AUBER CARRELAGE",
-  "AVM CONSTRUCT",
-  "BATICENTRE",
-  "BATIZONE",
-  "BAUMA STONE",
-  "BCEM L'ART ET LA MATIERE",
-  "BDC REIMS",
-  "BIGMAT",
-  "BIGMAT - Audruicq",
-  "BRICOMAT",
-  "C.R.L.",
-  "CAROBAIE MATERIAUX - TOUT FAIRE",
-  "CARODESTOCK",
-  "CARRELAGE ART DECO",
-  "CARRELAGE DES FLANDRES 09-25",
-  "CARRELAGE DU LITTORAL",
-  "CARRELAGE HUMBERT",
-  "CARRELAGE PARISIEN",
-  "CARRELAGES BONTE",
-  "CARRELAGES DU DRONCKAERT",
-  "CARRELAGES GLORIEUX",
-  "CARREMENT CARRELAGE",
-  "CARTON YENDI",
-  "CDS Carrelage Depot Service 26",
-  "CENTRALE CARRELAGE CERAMIQUE",
-  "CHAUSSON MATERIAUX",
-  "CHIC CARRELAGE",
-  "CIOCAN CONSTRUCTION",
-  "CNC DISTRIBUTION",
-  "COISNE GILLES",
-  "COMPIEGNE CARRELAGE",
-  "COMPTOIR CARRELAGE",
-  "COTE CARRELAGE",
-  "Client",
-  "DEBERDT RINGO",
-  "DECHERF MATERIAUX",
-  "DECLERCQ CHRISTOPHE",
-  "DECROIX EMILE",
-  "DEWITTE MAXIME",
-  "DOMINIQUE BUYSE",
-  "DOMUS CARRELAGE",
-  "DOURLENS-GALBRUN",
-  "DUJARDINS CONSTRUCTION",
-  "EDIL CONSTRUCT",
-  "ESPRIT CARRELAGE",
-  "ESPRIT CARRELAGE ET BAIN",
-  "ETS MARINO LUIGI",
-  "EURL MHJ POLLET",
-  "EUROPE CARRELAGE",
-  "FLASH CARRELAGES",
-  "FRANCENNE MATERIAUX",
-  "FRANCESCO FARAGO",
-  "GEDIMAT BRUHY VACHERAND",
-  "GEDIMAT ENVAIN MATERIAUX",
-  "GEDIMAT THIEBAUT",
-  "GONDRY 01-26",
-  "GRESPANIA",
-  "HOCHART MATERIAUX",
-  "HUBO Péruwelz",
-  "HUYGHE FRANCIS",
-  "IDEAL",
-  "IDEES CARRELAGE",
-  "ISOL PICARDIE",
-  "J DECORS - DUPONT JOHAN",
-  "JADE CERAMICS",
-  "JT RENOV",
-  "KAP CARRELAGE DOMONT",
-  "KAP CARRELAGE ST QUENTIN",
-  "KAP Quaregnon",
-  "KASA 60",
-  "L'ATELIER DU BAIN ET DU RANGEMENT",
-  "L'ESPACE CARRELAGE BLESOIS",
-  "L'ESPACE CARRELAGE ROUSSEAU",
-  "L'ESPACE CERAMIQUE SALICOR",
-  "LA CAROTECH",
-  "LA COMINOISE-DEHAUT IMMOBILIER",
-  "LE HOLLOCO",
-  "LE STUDIO RABONI",
-  "LES PIERRES BLEUES",
-  "LILLE CARRELAGE",
-  "La Carrelagerie",
-  "Les Gres de Cologne",
-  "MAT Discount",
-  "MAZA GROUP",
-  "MERRHEIM CARRELAGES ET BAINS",
-  "MHJ POLLET",
-  "MILA O.C",
-  "MISTER CARRELAGE",
-  "MOQUETTES ET REVETEMENTS",
-  "NATUREM",
-  "NICODEME AUBADE",
-  "NICODEME-AUBADE CARRELAGES DELANNOY",
-  "NUANCES CARRELAGES",
-  "O.K CARRELAGE",
-  "OM CERAMIC",
-  "OUTDOOR MATERIAUX 01-26",
-  "PARENT SRL",
-  "PARQUET CARRELAGE",
-  "PASSION CARRELAGE",
-  "PENIN MATERIAUX",
-  "PIASTRELLA",
-  "PREMIUM CARRELAGE",
-  "PRO-GRES TOP CARRELAGE VALENCIENNES",
-  "Pedrazzini",
-  "Point.P Dunkerque - 25",
-  "Point.P Marcq en Bareul-",
-  "QUARADE",
-  "SAMUEL TONNEAU",
-  "SARL 3B AOUT",
-  "SAS CERAMIC'A",
-  "SATURN CARRELAGES",
-  "SCHELFHOUT",
-  "STUDIO CERAMIQUE",
-  "SUMAREV",
-  "TEGELHUIS VERVENNE",
-  "TOP CARRELAGE BAILLEUL SAS MARCAN",
-  "TOP CARRELAGE BONDUES",
-  "TOTS",
-  "Tegels Depaepe 25",
-  "Tegels Depaepe 25 TNI",
-  "VAN GLABEKE",
-  "VERSCHOOT BV",
-  "VIERZON CARRELAGE",
-  "VILLENEUVE MATERIAUX CARRELAGES",
-  "WACQUIER SARL",
-  "WALECKX CARRELAGES",
-  "WINCONSTRUCT",
-  "YANNICK ALLY"
-];
+// 21/12/2026 : liste unique = onglet Clients de l'Outil ADV. Le serveur ADV la dépose dans Firestore (commandes/LISTE_CLIENTS)
+// à chaque changement. Ne jamais réécrire de liste ici. Copie sur l'appareil = secours sans réseau.
+let CLIENTS = []; // [{c: code, n: nom, v: ville}]
+let clientChoisi = null;
+const plat = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const escH = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function poserClients(txt) {
+  const l = JSON.parse(txt);
+  if (!Array.isArray(l) || !l.length) return false;
+  CLIENTS = l.filter(x => x && x.c && x.n).map(x => ({ c: x.c, n: x.n, v: x.v || '', k: plat(x.n + ' ' + (x.v || '') + ' ' + x.c) }));
+  return true;
+}
+async function chargerClients() {
+  if (!CLIENTS.length) { try { const t = localStorage.getItem('stema_clients'); if (t) poserClients(t); } catch(e) {} }
+  try {
+    const snap = await getDoc(doc(db, 'commandes', 'LISTE_CLIENTS'));
+    if (snap.exists() && poserClients(snap.data().clients)) { try { localStorage.setItem('stema_clients', snap.data().clients); } catch(e) {} }
+  } catch(e) { console.error(e); }
+}
+chargerClients();
 
 // ── MODE TABS ──
 window.switchMode = (mode) => {
@@ -453,32 +338,36 @@ window.switchMode = (mode) => {
   document.getElementById('tab-client').classList.toggle('active', mode === 'client');
   document.getElementById('panel-commande').style.display = mode === 'commande' ? 'block' : 'none';
   document.getElementById('panel-client').style.display = mode === 'client' ? 'block' : 'none';
+  if (mode === 'client') chargerClients().then(() => { if (document.activeElement === document.getElementById('client-input')) filterClients(); });
   if (mode === 'client') setTimeout(() => document.getElementById('client-input').focus(), 100);
   else document.getElementById('commande-input').focus();
 };
 
 // ── AUTOCOMPLETE CLIENT ──
 window.filterClients = () => {
-  const val = document.getElementById('client-input').value.trim().toLowerCase();
+  const val = document.getElementById('client-input').value.trim();
   const dd = document.getElementById('client-dropdown');
   highlightedIndex = -1;
-  if (!val) { dd.classList.remove('open'); return; }
-  const matches = CLIENTS.filter(c => c.toLowerCase().includes(val)).slice(0, 12);
+  if (clientChoisi && clientChoisi.n !== val) clientChoisi = null;
+  const mots = plat(val).split(' ').filter(Boolean);
+  if (!mots.length) { dd.classList.remove('open'); return; }
+  const matches = CLIENTS.filter(x => mots.every(m => x.k.includes(m))).slice(0, 12);
   if (!matches.length) {
-    dd.innerHTML = '<div class="client-empty">Aucun client trouvé</div>';
+    dd.innerHTML = '<div class="client-empty">' + (CLIENTS.length ? 'Aucun client trouvé' : 'Liste des clients indisponible, vérifiez la connexion') + '</div>';
     dd.classList.add('open'); return;
   }
-  dd.innerHTML = matches.map((c, i) => {
-    const highlighted = c.replace(new RegExp(val.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'gi'), m => `<mark>${m}</mark>`);
-    return `<div class="client-option" data-index="${i}" data-name="${c}" onmousedown="selectClient('${c.replace(/'/g,"\\'")}')">
-      ${highlighted}
-    </div>`;
-  }).join('');
+  dd.innerHTML = matches.map(x => `<div class="client-option" data-code="${escH(x.c)}">${escH(x.n)}${x.v && !plat(x.n).includes(plat(x.v)) ? ` <span style="color:#999;font-weight:500">${escH(x.v)}</span>` : ''}</div>`).join('');
   dd.classList.add('open');
 };
+document.getElementById('client-dropdown').addEventListener('mousedown', e => {
+  const o = e.target.closest('.client-option');
+  if (o) { e.preventDefault(); selectClient(o.dataset.code); }
+});
 
-window.selectClient = (name) => {
-  document.getElementById('client-input').value = name;
+window.selectClient = (code) => {
+  clientChoisi = CLIENTS.find(x => String(x.c) === String(code)) || null;
+  if (!clientChoisi) return;
+  document.getElementById('client-input').value = clientChoisi.n;
   document.getElementById('client-dropdown').classList.remove('open');
 };
 
@@ -493,7 +382,7 @@ window.clientKeydown = (e) => {
   else if (e.key === 'ArrowUp') { e.preventDefault(); highlightedIndex = Math.max(highlightedIndex-1, 0); updateHighlight(options); }
   else if (e.key === 'Enter') {
     e.preventDefault();
-    if (highlightedIndex >= 0) { selectClient(options[highlightedIndex].dataset.name); }
+    if (highlightedIndex >= 0) { selectClient(options[highlightedIndex].dataset.code); }
     else { dd.classList.remove('open'); goClient(); }
   } else if (e.key === 'Escape') { dd.classList.remove('open'); }
 };
@@ -596,16 +485,30 @@ window.go = window.goCommande;
 
 // ── OUVRIR CLIENT ──
 window.goClient = async () => {
-  const clientName = document.getElementById('client-input').value.trim();
-  if (!clientName) { toast('Sélectionnez un client', 'err'); return; }
+  const saisi = document.getElementById('client-input').value.trim();
+  if (!saisi) { toast('Sélectionnez un client', 'err'); return; }
+  if (!CLIENTS.length) await chargerClients();
+  if (!clientChoisi || clientChoisi.n !== saisi) {
+    const memes = CLIENTS.filter(x => plat(x.n) === plat(saisi));
+    clientChoisi = memes.length === 1 ? memes[0] : null;
+  }
+  if (!clientChoisi) { filterClients(); toast(CLIENTS.length ? 'Choisissez le client dans la liste' : 'Liste des clients indisponible', 'err'); return; }
+  const clientName = clientChoisi.n, clientCode = clientChoisi.c;
   loader('Ouverture...');
-  // ID = nom encodé en base safe
-  const clientId = 'CLIENT_' + clientName.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+  // Dossier = code client de l'ADV ; un dossier déjà ouvert avant le 21/12/2026 au même nom continue de servir
+  let clientId = 'CLIENT_' + clientCode;
+  let snap = await getDoc(doc(db, 'commandes', clientId));
+  if (!snap.exists()) {
+    const nomId = t => 'CLIENT_' + t.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+    for (const id of new Set([nomId(clientName), nomId(clientName.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))])) {
+      const s2 = await getDoc(doc(db, 'commandes', id));
+      if (s2.exists()) { clientId = id; snap = s2; break; }
+    }
+  }
   const ref_ = doc(db, 'commandes', clientId);
-  const snap = await getDoc(ref_);
-  if (!snap.exists()) { await setDoc(ref_, { commandeId: clientId, clientName, createdAt: new Date().toISOString(), type: 'client' }); }
+  if (!snap.exists()) { await setDoc(ref_, { commandeId: clientId, clientName, clientCode, createdAt: new Date().toISOString(), type: 'client' }); }
   const data = snap.exists() ? snap.data() : { createdAt: new Date().toISOString() };
-  currentClient = clientId;
+  currentClient = clientId; currentClientInfo = { clientName, clientCode };
   document.getElementById('client-num').textContent = clientName;
   document.getElementById('client-date').textContent = 'Depuis le ' + formatDate(data.createdAt);
   document.getElementById('photos-grid-client').innerHTML = '<div class="no-photos">Aucune photo</div>';
@@ -687,6 +590,7 @@ window.addPhoto = async (event, mode) => {
   const entityId = mode === 'client' ? currentClient : currentCommande;
   const gridId = mode === 'client' ? 'photos-grid-client' : 'photos-grid';
   if (!file || !entityId) return;
+  const infoClient = mode === 'client' && currentClientInfo ? currentClientInfo : {};
   event.target.value = '';
   const compressed = await compressImage(file, 1200, 0.82);
   const cardId = 'card-' + Date.now();
@@ -714,14 +618,14 @@ window.addPhoto = async (event, mode) => {
       const url = await getDownloadURL(task.snapshot.ref);
       const now = new Date().toISOString();
       const commentDraft = document.getElementById('comment-'+cardId)?.value.trim()||'';
-      const photoData = { commandeId: entityId, url, createdAt: now, fileSize, type: mode,
+      const photoData = { commandeId: entityId, url, createdAt: now, fileSize, type: mode, ...infoClient,
         ...(currentOperator && {operator: currentOperator}),
         ...(commentDraft && {comment: commentDraft}) };
       const docRef = await addDoc(collection(db,'photos'), photoData);
 
       // Notifier le dashboard via Firestore
       await addDoc(collection(db,'notifications'), {
-        type: 'new_photo', entityId, entityType: mode,
+        type: 'new_photo', entityId, entityType: mode, ...infoClient,
         operator: currentOperator || 'Anonyme',
         photoUrl: url, createdAt: now, read: false
       });

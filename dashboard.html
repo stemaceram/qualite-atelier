@@ -397,7 +397,7 @@
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, query, orderBy, getDocs, updateDoc, deleteDoc, doc, onSnapshot, where, limit, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, query, orderBy, getDoc, getDocs, updateDoc, deleteDoc, doc, onSnapshot, where, limit, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { getStorage, ref, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
 
 const firebaseConfig = {
@@ -418,8 +418,26 @@ let pendingDeletePhoto = null;
 let pendingDeleteFolder = null;
 let exportedCommandes = {}, archivePhotosByCommande = {};
 
+// ── NOMS DES CLIENTS ──
+// 21/12/2026 : liste unique de l'Outil ADV (commandes/LISTE_CLIENTS). Dossier CLIENT_<code> -> nom actuel du client dans l'ADV.
+const nomsClients = {};
+const nomClient = (id, nom) => {
+  const k = String(id || '').replace('CLIENT_', '');
+  return String(nomsClients[k] || nom || k.replace(/_/g, ' ')).replace(/[&<>"]/g, ' ');
+};
+const nomDossier = (id, ph) => nomClient(id, (ph.find(p => p.clientName) || {}).clientName);
+async function chargerClients() {
+  try {
+    const snap = await getDoc(doc(db, 'commandes', 'LISTE_CLIENTS'));
+    if (!snap.exists()) return;
+    JSON.parse(snap.data().clients).forEach(x => { nomsClients[x.c] = x.n; });
+    if (allNotifs.length) renderFeed();
+  } catch(e) { console.error(e); }
+}
+
 // ── INIT ──
 function init() {
+  chargerClients();
   loadSettings();
   loadStats();
   startLiveListener();
@@ -501,7 +519,7 @@ function renderFeed() {
   if(!allNotifs.length){list.innerHTML='<div class="feed-empty">Aucune photo pour l\'instant</div>';return;}
   list.innerHTML = allNotifs.map(n=>{
     const isClient = n.entityType==='client';
-    const label = isClient?'👤 '+n.entityId.replace('CLIENT_','').replace(/_/g,' '):'📋 N° '+n.entityId;
+    const label = isClient?'👤 '+nomClient(n.entityId,n.clientName):'📋 N° '+n.entityId;
     const op = n.operator&&n.operator!=='Anonyme'?` · 👷 ${n.operator}`:'';
     return `<div class="notif-item ${n.read?'':'unread'} ${n._id===drawerNotifId?'selected':''}" data-id="${n._id}" onclick="openFromNotif('${n._id}','${String(n.entityId||'').replace(/'/g,"\\'")}',this)">
       ${n.photoUrl?`<img class="notif-thumb" src="${n.photoUrl}" loading="lazy">`:'<div class="notif-thumb-ph">📷</div>'}
@@ -531,7 +549,7 @@ window.openFromNotif = async(id, entityId, el) => {
   if (item) { item.classList.add('selected'); item.scrollIntoView({block:'nearest'}); }
   const n = allNotifs.find(x => x._id === id) || {};
   const isClient = String(entityId||'').startsWith('CLIENT_');
-  document.getElementById('drawer-title').textContent = isClient ? '👤 ' + String(entityId).replace('CLIENT_','').replace(/_/g,' ') : '📋 Commande N° ' + entityId;
+  document.getElementById('drawer-title').textContent = isClient ? '👤 ' + nomClient(entityId, n.clientName) : '📋 Commande N° ' + entityId;
   document.getElementById('drawer-sub').textContent = n.createdAt ? 'Notification ' + timeAgo(n.createdAt) + (n.operator && n.operator!=='Anonyme' ? ' · 👷 ' + n.operator : '') : '';
   document.getElementById('drawer-goto').onclick = () => openInCommandes(entityId);
   const idx = allNotifs.findIndex(x => x._id === id);
@@ -616,6 +634,7 @@ window.markAllRead = async()=>{
 let allFolders = []; // cache pour le filtrage
 
 window.loadDossiers = async() => {
+  if (!Object.keys(nomsClients).length) await chargerClients();
   document.getElementById('dossiers-commandes').innerHTML = '<div class="feed-empty">Chargement...</div>';
   document.getElementById('dossiers-clients').innerHTML = '<div class="feed-empty">Chargement...</div>';
   try {
@@ -631,7 +650,7 @@ window.loadDossiers = async() => {
     allFolders = Object.entries(byFolder).map(([folderId, fps]) => ({
       folderId, fps,
       isClient: folderId.startsWith('CLIENT_'),
-      label: folderId.startsWith('CLIENT_') ? (fps[0].clientName||folderId.replace('CLIENT_','').replace(/_/g,' ')) : folderId
+      label: folderId.startsWith('CLIENT_') ? nomDossier(folderId, fps) : folderId
     }));
     renderDossiers(allFolders);
   } catch(e) { console.error(e); }
@@ -746,7 +765,7 @@ document.getElementById('btn-confirm-delete').addEventListener('click',async()=>
 window.askDeleteFolder=(folderId,e)=>{
   e.stopPropagation();
   pendingDeleteFolder=folderId;
-  document.getElementById('delete-folder-desc').textContent=`Voulez-vous vraiment supprimer toutes les photos du dossier "${folderId.startsWith('CLIENT_')?folderId.replace('CLIENT_','').replace(/_/g,' '):'N° '+folderId}" ? Cette action est irréversible.`;
+  document.getElementById('delete-folder-desc').textContent=`Voulez-vous vraiment supprimer toutes les photos du dossier "${folderId.startsWith('CLIENT_')?((allFolders.find(f=>f.folderId===folderId)||{}).label||nomClient(folderId)):'N° '+folderId}" ? Cette action est irréversible.`;
   document.getElementById('delete-folder-modal').classList.add('active');
 };
 document.getElementById('btn-confirm-delete-folder').addEventListener('click',async()=>{
@@ -792,7 +811,7 @@ window.applyArchiveFilter=async()=>{
       const totalSize=ph.reduce((s,p)=>s+(p.fileSize||0),0);
       const minDate=new Date(Math.min(...ph.map(p=>new Date(p.createdAt))));
       const isClient=id.startsWith('CLIENT_');
-      const label=isClient?(ph[0].clientName||id.replace('CLIENT_','').replace(/_/g,' ')):'N° '+id;
+      const label=isClient?nomDossier(id,ph):'N° '+id;
       const icon=isClient?'👤':'📋';
       const isExp=!!exportedCommandes[id];
       const item=document.createElement('div');item.className='arch-list-item';item.id='arch-'+id;
@@ -812,7 +831,7 @@ window.exportZip=async()=>{
     exportedCommandes={};
     for(const[id,photos]of Object.entries(archivePhotosByCommande)){
       const isClient=id.startsWith('CLIENT_');
-      const folderName=(isClient?'Client_'+(photos[0].clientName||id):'Commande_'+id).replace(/[/\\:*?"<>|]/g,'_');
+      const folderName=(isClient?'Client_'+nomDossier(id,photos)+(/^CLIENT_\d+$/.test(id)?' '+id.slice(7):''):'Commande_'+id).replace(/[/\\:*?"<>|]/g,'_');
       const folder=zip.folder(folderName);exportedCommandes[id]=photos;
       for(const p of photos){
         try{const resp=await fetch(p.url);const blob=await resp.blob();
@@ -866,7 +885,7 @@ async function handleNewNotif(notif) {
 async function sendEmail(notifs) {
   try{
     emailjs.init(settings.ejsPubkey);
-    const lines=notifs.map(n=>{const label=n.entityType==='client'?'Client '+n.entityId.replace('CLIENT_','').replace(/_/g,' '):'Commande N° '+n.entityId;return `• ${label} — ${n.operator||'Anonyme'} — ${new Date(n.createdAt).toLocaleString('fr-FR')}`;}).join('\n');
+    const lines=notifs.map(n=>{const label=n.entityType==='client'?'Client '+nomClient(n.entityId,n.clientName):'Commande N° '+n.entityId;return `• ${label} — ${n.operator||'Anonyme'} — ${new Date(n.createdAt).toLocaleString('fr-FR')}`;}).join('\n');
     await emailjs.send(settings.ejsService,settings.ejsTemplate,{to_email:settings.ejsTo,subject:`[Qualité Stema] ${notifs.length} nouvelle${notifs.length>1?'s':''} photo${notifs.length>1?'s':''}`,message:lines});
     const entry={date:new Date().toLocaleString('fr-FR'),count:notifs.length};
     notifHistory.unshift(entry);if(notifHistory.length>20)notifHistory=notifHistory.slice(0,20);
